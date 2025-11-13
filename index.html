@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Comparador de Cargas</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      background: #f6f6f6;
+    }
+    h1 { text-align: center; }
+    input[type=file], button {
+      margin: 10px 0;
+      padding: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 20px;
+      background: white;
+    }
+    th, td {
+      border: 1px solid #ccc;
+      padding: 6px;
+      text-align: left;
+    }
+    th { background: #eaeaea; }
+    .summary {
+      margin-top: 15px;
+      background: #fff;
+      padding: 10px;
+      border-radius: 6px;
+      box-shadow: 0 0 5px rgba(0,0,0,0.1);
+    }
+  </style>
+</head>
+<body>
+  <h1>Comparador de Cargas Mensuales</h1>
+
+  <label>Archivo mes anterior (CSV):</label>
+  <input type="file" id="filePrev" accept=".csv"><br>
+
+  <label>Archivo mes actual (CSV):</label>
+  <input type="file" id="fileCurr" accept=".csv"><br>
+
+  <button id="processBtn">Procesar comparación</button>
+
+  <div id="summary" class="summary"></div>
+  <div id="results"></div>
+
+  <script>
+    document.getElementById('processBtn').addEventListener('click', async () => {
+      const prevFile = document.getElementById('filePrev').files[0];
+      const currFile = document.getElementById('fileCurr').files[0];
+      if (!prevFile || !currFile) return alert('Cargá ambos archivos CSV primero.');
+
+      const prevData = await readCSV(prevFile);
+      const currData = await readCSV(currFile);
+
+      // Asumimos columnas: FechaHora, Monto, Usuario
+      const formatData = (rows) => rows.map(r => ({
+        fecha: r[0],
+        monto: parseFloat(r[1]) || 0,
+        usuario: r[2]
+      })).filter(r => r.usuario);
+
+      const prev = formatData(prevData);
+      const curr = formatData(currData);
+      const currentUsers = new Set(curr.map(r => r.usuario));
+
+      // Usuarios que estaban antes y no ahora
+      const dropped = prev.filter(r => !currentUsers.has(r.usuario));
+
+      // Clasificar por turno
+      const turnos = { TM: [], TT: [], TN: [] };
+      dropped.forEach(r => {
+        const hora = new Date(r.fecha).getHours();
+        if (hora >= 6 && hora < 14) turnos.TM.push(r);
+        else if (hora >= 14 && hora < 22) turnos.TT.push(r);
+        else turnos.TN.push(r);
+      });
+
+      // Ordenar por monto descendente
+      for (const key in turnos) {
+        turnos[key].sort((a, b) => b.monto - a.monto);
+      }
+
+      // Mostrar resumen
+      const totalCargas = prev.length;
+      const totalMonto = prev.reduce((acc, r) => acc + r.monto, 0);
+      document.getElementById('summary').innerHTML = `
+        <h3>Resumen general (mes anterior)</h3>
+        <p>Total de cargas: <b>${totalCargas}</b></p>
+        <p>Monto total: <b>$${totalMonto.toLocaleString()}</b></p>
+      `;
+
+      // Mostrar resultados
+      let html = '';
+      for (const [turno, datos] of Object.entries(turnos)) {
+        html += `<h2>Turno ${turno} (${datos.length} usuarios)</h2>`;
+        if (datos.length === 0) {
+          html += `<p>Sin usuarios que dejaron de cargar en este turno.</p>`;
+          continue;
+        }
+        html += `<table><thead><tr><th>Fecha</th><th>Usuario</th><th>Monto</th></tr></thead><tbody>`;
+        datos.forEach(r => {
+          html += `<tr><td>${r.fecha}</td><td>${r.usuario}</td><td>$${r.monto.toFixed(2)}</td></tr>`;
+        });
+        html += `</tbody></table>`;
+      }
+      document.getElementById('results').innerHTML = html;
+    });
+
+    function readCSV(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => {
+          const text = e.target.result.trim();
+          const rows = text.split(/\r?\n/).map(l => l.split(','));
+          resolve(rows.slice(1)); // quitar encabezado
+        };
+        reader.onerror = reject;
+        reader.readAsText(file, 'utf-8');
+      });
+    }
+  </script>
+</body>
+</html>
